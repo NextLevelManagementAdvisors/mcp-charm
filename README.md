@@ -63,3 +63,24 @@ Health check: `GET /health`. MCP endpoint: `POST /mcp` (streamable HTTP, statele
 
 - Upstream MCP server: [Gonzih/mcp-charm](https://github.com/Gonzih/mcp-charm) (MIT)
 - Manual data: [LEMON Manuals](https://lemon-manuals.la) and [Operation CHARM](https://charm.li)
+
+
+## OAuth 2.1 + Google sign-in (HTTP transport)
+
+Set `SESSION_SECRET` (32+ chars) to turn on the built-in OAuth 2.1 authorization server
+(dynamic client registration + PKCE S256) with a Google sign-in gate, ported from mcp-ssh:
+
+| Env | Purpose |
+| --- | --- |
+| `SESSION_SECRET` | Enables OAuth; HMAC key for sign-in cookies. |
+| `PUBLIC_BASE_URL` | Public origin, e.g. `https://manuals.nlma.io`. |
+| `GOOGLE_WEB_CLIENT_ID` / `GOOGLE_WEB_CLIENT_SECRET` | Google OAuth web client. Its authorized redirect URIs must include `${PUBLIC_BASE_URL}/oauth/google/callback`. |
+| `GOOGLE_ALLOWED_EMAILS` | Comma-separated allowlist (e.g. `forrest@nlma.io`). |
+| `ALLOW_TOKEN_LOGIN` | `true` shows a break-glass `MCP_AUTH_TOKEN` field on the sign-in page (default `false`). |
+| `OAUTH_STORE` | Client/token store path (default `/data/oauth-store.json`; mounted from `./data`). |
+| `OAUTH_REDIRECT_HOSTS` | Allowed DCR redirect hosts (default `claude.ai,claude.com,localhost,127.0.0.1`). |
+
+Endpoints: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
+`/register`, `/authorize`, `/token`, `/oauth/google/start`, `/oauth/google/callback`. Unauthenticated
+`/mcp` calls get `WWW-Authenticate: Bearer resource_metadata=...`. The static `MCP_AUTH_TOKEN`
+(Bearer or `?token=`) keeps working as a fallback. Without `SESSION_SECRET`, behaviour is unchanged.
