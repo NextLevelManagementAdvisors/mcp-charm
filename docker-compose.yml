@@ -8,6 +8,9 @@ services:
     env_file: .env
     environment:
       MCP_TRANSPORT: http
+    volumes:
+      # OAuth client registry + hashed tokens (OAUTH_STORE=/data/oauth-store.json)
+      - ./data:/data
     ports:
       - "127.0.0.1:3070:8080"
     healthcheck:

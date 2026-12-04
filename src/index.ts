@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { registerDiagramApp } from "./diagram-app.js";
 import { registerSkills } from "./skill-registry.js";
+import { createOAuthGate } from "./oauth.js";
 import {
   decodeEntities,
   pathSegments,
@@ -1127,12 +1128,21 @@ async function runHttp() {
     );
   }
 
+  const oauth = createOAuthGate(process.env);
   const app = express();
+  app.set("trust proxy", "loopback");
+  // OAuth / metadata routes read their own bodies, so they run before the JSON parser.
+  app.use((req, res, next) => {
+    oauth.handle(req, res).then((handled) => { if (!handled) next(); }).catch((err) => {
+      console.error("OAuth request error:", err);
+      if (!res.headersSent) res.status(500).json({ error: "server_error" });
+    });
+  });
   app.use(express.json({ limit: "4mb" }));
 
   app.get("/health", async (req, res) => {
     if (req.query.deep !== "1") {
-      res.json({ ok: true, service: "lemon-mcp", version: VERSION, mirrors: BASES });
+      res.json({ ok: true, service: "lemon-mcp", version: VERSION, mirrors: BASES, oauth: oauth.enabled, google: oauth.google });
       return;
     }
     try {
@@ -1154,12 +1164,14 @@ async function runHttp() {
       const auth = req.headers.authorization ?? "";
       const qpRaw = req.query.token;
       const qp = Array.isArray(qpRaw) ? qpRaw[0] : qpRaw;
-      const headerOk = auth.startsWith("Bearer ") && safeEqual(auth.slice("Bearer ".length), token);
+      const bearer = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
+      const headerOk = bearer !== "" && safeEqual(bearer, token);
       const queryOk = typeof qp === "string" && safeEqual(qp, token);
-      if (!headerOk && !queryOk) {
+      const oauthOk = !headerOk && bearer !== "" && oauth.validAccessToken(bearer);
+      if (!headerOk && !queryOk && !oauthOk) {
         res
           .status(401)
-          .set("WWW-Authenticate", 'Bearer realm="mcp-charm", error="invalid_token"')
+          .set("WWW-Authenticate", oauth.challenge())
           .json({ error: "unauthorized" });
         return;
       }
@@ -1183,7 +1195,7 @@ async function runHttp() {
 
   const port = Number(process.env.PORT ?? 8080);
   app.listen(port, "0.0.0.0", () => {
-    console.error(`lemon-mcp ${VERSION} HTTP listening on :${port} (mirrors: ${BASES.join(", ")})`);
+    console.error(`lemon-mcp ${VERSION} HTTP listening on :${port} (mirrors: ${BASES.join(", ")}) ${oauth.summary()}`);
   });
 }
 
