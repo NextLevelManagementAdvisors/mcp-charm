@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 import * as net from "node:net";
+import { redirectUriMatches, resolveAllowedRedirects } from "./redirects.js";
 
 type Dict<T> = Record<string, T>;
 interface ClientRec { client_id: string; client_name: string; redirect_uris: string[]; token_endpoint_auth_method: string; created: number; secret_hash?: string }
@@ -175,12 +176,18 @@ export function createOAuthGate(env: NodeJS.ProcessEnv = process.env): OAuthGate
   }
 
   // ---------- validation ----------
+  // Documented AI-client callbacks (Claude, loopback, Cursor/Grok Bot, ChatGPT) + MCP_ALLOWED_REDIRECTS /
+  // MCP_EXTRA_REDIRECTS (see redirects.ts). The legacy OAUTH_REDIRECT_HOSTS list is still honoured and unioned.
+  const REDIRECT_PATTERNS = resolveAllowedRedirects(env);
   function validRedirect(u: string) {
     try {
       const x = new URL(u);
       if (x.hash) return false;
       const host = x.hostname.toLowerCase();
-      if (host === "localhost" || host === "127.0.0.1") return REDIRECT_HOSTS.has(host) && (x.protocol === "http:" || x.protocol === "https:");
+      const loopback = host === "localhost" || host === "127.0.0.1";
+      if (REDIRECT_PATTERNS === null) return x.protocol === "https:" || (loopback && x.protocol === "http:"); // MCP_ALLOWED_REDIRECTS=any
+      if (redirectUriMatches(u, REDIRECT_PATTERNS)) return true;
+      if (loopback) return REDIRECT_HOSTS.has(host) && (x.protocol === "http:" || x.protocol === "https:");
       return x.protocol === "https:" && REDIRECT_HOSTS.has(host);
     } catch { return false; }
   }

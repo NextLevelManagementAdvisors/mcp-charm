@@ -119,3 +119,14 @@ test("full flow: DCR -> authorize (Google link + token login) -> token -> /mcp",
   const bad = await fetch(base + "/mcp", { method: "POST", headers: { ...MCP_HEADERS, authorization: "Bearer nope" }, body: LIST_BODY });
   assert.equal(bad.status, 401);
 });
+
+test("DCR accepts Cursor/Grok Bot and ChatGPT callbacks and still refuses unlisted ones (FD-0396)", async () => {
+  for (const uri of ["https://www.cursor.com/agents/mcp/oauth/callback", "https://chatgpt.com/connector/oauth/abc123", "https://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:8787/callback"]) {
+    const r = await fetch(base + "/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "t", redirect_uris: [uri] }) });
+    assert.equal(r.status, 201, uri);
+  }
+  for (const uri of ["http://evil.example/cb", "https://evil.example/cb", "https://chatgpt.com/other"]) {
+    const r = await fetch(base + "/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "t", redirect_uris: [uri] }) });
+    assert.equal(r.status, 400, uri);
+  }
+});
